@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -22,11 +25,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.example.R
+import com.example.data.local.CodeFileHelper
 import com.example.data.model.ModelFamily
 import com.example.ui.theme.LocalStudioColors
 import com.example.ui.theme.SyntaxBool
@@ -61,6 +70,10 @@ import com.example.ui.theme.SyntaxString
 import com.example.ui.theme.SyntaxText
 import com.example.ui.theme.buildCodeStyle
 import kotlinx.coroutines.delay
+import java.util.Locale
+
+private val SyntaxComment = Color(0xFF6B7F6B)
+private val SyntaxKeyword = Color(0xFFC29BFF)
 
 fun copyToClipboard(context: Context, label: String, text: String) {
   val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -185,13 +198,18 @@ fun CodeBlockCard(
   label: String,
   code: String,
   isJson: Boolean = false,
+  collapsible: Boolean = true,
   modifier: Modifier = Modifier,
   onCopied: () -> Unit = {},
+  onDownload: ((lang: String, code: String) -> Unit)? = null,
+  onContinueCode: ((lang: String, code: String, reason: String?) -> Unit)? = null,
+  forceUnfinishedReason: String? = null,
   copyTag: String = "copy_code_button",
 ) {
   val context = LocalContext.current
   val studio = LocalStudioColors.current
   var copied by remember { mutableStateOf(false) }
+  var minimized by remember { mutableStateOf(false) }
 
   LaunchedEffect(copied) {
     if (copied) {
@@ -200,9 +218,28 @@ fun CodeBlockCard(
     }
   }
 
+  val langKey = if (isJson) "json" else label.lowercase(Locale.US)
+  val lineCount = remember(code) { code.count { it == '\n' } + 1 }
+  val unfinishedCheck =
+    remember(code, langKey, onContinueCode, forceUnfinishedReason) {
+      if (onContinueCode == null) null
+      else {
+        val detected = CodeFileHelper.detectUnfinishedCode(code, langKey)
+        when {
+          detected.isUnfinished -> detected
+          !forceUnfinishedReason.isNullOrBlank() ->
+            com.example.data.local.UnfinishedCheckResult(
+              isUnfinished = true,
+              reason = forceUnfinishedReason,
+              tailSnippet = code.takeLast(140),
+            )
+          else -> detected
+        }
+      }
+    }
   val annotated =
-    remember(code, isJson) {
-      if (isJson) highlightJson(code) else AnnotatedString(code)
+    remember(code, langKey, isJson) {
+      if (isJson) highlightJson(code) else highlightCode(code, langKey)
     }
 
   Surface(
@@ -212,22 +249,65 @@ fun CodeBlockCard(
     border = if (studio.borderWidth > 0.dp) BorderStroke(studio.borderWidth, studio.hairline) else null,
   ) {
     Column {
+      // Header toolbar
       Row(
         modifier =
           Modifier
             .fillMaxWidth()
-            .background(Color.White.copy(alpha = 0.03f))
-            .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+            .background(Color.White.copy(alpha = 0.04f))
+            .padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = label,
-          style = MaterialTheme.typography.labelSmall,
+          text = label.uppercase(Locale.US),
+          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
           color = SyntaxKey,
-          modifier = Modifier.weight(1f),
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
+        Spacer(Modifier.width(6.dp))
+        Text(
+          text = "${lineCount}L",
+          style = MaterialTheme.typography.labelSmall,
+          color = SyntaxText.copy(alpha = 0.45f),
+          maxLines = 1,
+        )
+        if (unfinishedCheck?.isUnfinished == true) {
+          Spacer(Modifier.width(6.dp))
+          StatusPill(
+            text = "UNFINISHED",
+            containerColor = studio.amberContainer,
+            contentColor = studio.amber,
+          )
+        }
+        Spacer(Modifier.weight(1f))
+
+        if (collapsible) {
+          IconButton(
+            onClick = { minimized = !minimized },
+            modifier = Modifier.testTag("toggle_code_minimize_button"),
+          ) {
+            Icon(
+              imageVector = if (minimized) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+              contentDescription = if (minimized) "Expand code" else "Minimize code",
+              tint = SyntaxText.copy(alpha = 0.78f),
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
+        if (onDownload != null) {
+          IconButton(
+            onClick = { onDownload(langKey, code) },
+            modifier = Modifier.testTag("download_code_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Download,
+              contentDescription = "Download code file",
+              tint = SyntaxString.copy(alpha = 0.88f),
+              modifier = Modifier.size(18.dp),
+            )
+          }
+        }
         IconButton(
           onClick = {
             copyToClipboard(context, label, code)
@@ -240,21 +320,70 @@ fun CodeBlockCard(
             imageVector = if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
             contentDescription = stringResource(R.string.cd_copy),
             tint = if (copied) SyntaxString else SyntaxText.copy(alpha = 0.78f),
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(17.dp),
           )
         }
       }
-      Box(
-        modifier =
-          Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 10.dp)
+
+      AnimatedVisibility(
+        visible = !minimized,
+        enter = expandVertically(),
+        exit = shrinkVertically(),
       ) {
+        Column {
+          Box(
+            modifier =
+              Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+          ) {
+            Text(
+              text = annotated,
+              style = buildCodeStyle(studio.codeFontSizeSp),
+              color = SyntaxText,
+            )
+          }
+          if (unfinishedCheck?.isUnfinished == true && onContinueCode != null) {
+            Row(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .background(studio.amberContainer.copy(alpha = 0.3f))
+                  .padding(horizontal = 10.dp, vertical = 2.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = unfinishedCheck.reason ?: "Looks incomplete",
+                style = MaterialTheme.typography.labelSmall,
+                color = studio.amber,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+              )
+              TextButton(
+                onClick = { onContinueCode(langKey, code, unfinishedCheck.reason) },
+                modifier = Modifier.testTag("continue_unfinished_code_button"),
+              ) {
+                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(15.dp), tint = SyntaxString)
+                Spacer(Modifier.width(3.dp))
+                Text("Continue", color = SyntaxString, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+              }
+            }
+          }
+        }
+      }
+
+      if (minimized) {
+        val preview = remember(code) { code.lineSequence().firstOrNull()?.trim().orEmpty().take(60) }
         Text(
-          text = annotated,
-          style = buildCodeStyle(studio.codeFontSizeSp),
-          color = SyntaxText,
+          text = preview.ifBlank { "(minimized code block)" },
+          style = buildCodeStyle((studio.codeFontSizeSp - 1f).coerceAtLeast(10f)),
+          color = SyntaxText.copy(alpha = 0.45f),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
         )
       }
     }
@@ -284,6 +413,47 @@ private fun highlightJson(json: String): AnnotatedString {
     }
     stringKeyRegex.findAll(json).forEach {
       addStyle(SpanStyle(color = SyntaxKey), it.range.first, it.range.last + 1)
+    }
+  }
+}
+
+private fun highlightCode(code: String, language: String): AnnotatedString {
+  val keywords =
+    when (language) {
+      "lua", "luau" ->
+        "\\b(local|function|end|if|then|else|elseif|for|in|do|while|repeat|until|return|break|continue|and|or|not|nil|true|false|export|type|typeof)\\b"
+      "ks", "kerboscript", "kscript" ->
+        "\\b(set|to|lock|unlock|declare|parameter|function|if|else|until|when|then|on|for|in|print|wait|preserve|return|local|global|true|false)\\b"
+      "kotlin", "kt", "java" ->
+        "\\b(fun|val|var|class|object|interface|data|sealed|enum|return|if|else|when|for|while|in|is|as|override|private|public|protected|suspend|import|package|null|true|false|new|void|static|final|this|super|try|catch|finally)\\b"
+      "python", "py" ->
+        "\\b(def|class|return|if|elif|else|for|while|in|import|from|as|try|except|finally|with|lambda|yield|pass|break|continue|and|or|not|None|True|False|async|await)\\b"
+      "javascript", "js", "jsx", "typescript", "ts", "tsx" ->
+        "\\b(const|let|var|function|return|if|else|for|while|switch|case|break|continue|import|export|from|default|class|extends|new|async|await|try|catch|finally|interface|type|null|undefined|true|false)\\b"
+      "sql" ->
+        "\\b(SELECT|FROM|WHERE|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|DROP|ALTER|JOIN|LEFT|RIGHT|INNER|ON|GROUP|BY|ORDER|LIMIT|AND|OR|NOT|NULL|AS|DISTINCT)\\b"
+      else ->
+        "\\b(func|fn|def|fun|local|function|end|const|let|var|val|class|struct|enum|return|if|else|elif|for|while|do|try|catch|import|from|package|true|false|null|nil|None)\\b"
+    }
+  return buildAnnotatedString {
+    append(code)
+    // Numbers
+    Regex("\\b\\d+(?:\\.\\d+)?\\b").findAll(code).forEach {
+      addStyle(SpanStyle(color = SyntaxNumber), it.range.first, it.range.last + 1)
+    }
+    // Keywords
+    Regex(keywords, RegexOption.IGNORE_CASE.takeIf { language == "sql" || language == "ks" }?.let { setOf(it) } ?: emptySet())
+      .findAll(code)
+      .forEach {
+        addStyle(SpanStyle(color = SyntaxKeyword, fontWeight = FontWeight.Medium), it.range.first, it.range.last + 1)
+      }
+    // Strings
+    Regex("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'").findAll(code).forEach {
+      addStyle(SpanStyle(color = SyntaxString), it.range.first, it.range.last + 1)
+    }
+    // Comments (//, --, #)
+    Regex("//[^\\n]*|--[^\\n]*|#[^\\n]*").findAll(code).forEach {
+      addStyle(SpanStyle(color = SyntaxComment), it.range.first, it.range.last + 1)
     }
   }
 }

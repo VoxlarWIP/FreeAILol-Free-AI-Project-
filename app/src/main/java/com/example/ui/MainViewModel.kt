@@ -5,7 +5,9 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.FreeAILolRepository
+import com.example.data.local.AttachedCodeFile
 import com.example.data.local.BackupManager
+import com.example.data.local.CodeFileHelper
 import com.example.data.local.FreeAILolDatabase
 import com.example.data.local.LocalSnapshotInfo
 import com.example.data.local.ParsedBackup
@@ -31,6 +33,7 @@ import com.example.ui.theme.AnimationMode
 import com.example.ui.theme.AppFontChoice
 import com.example.ui.theme.ThemePreset
 import com.example.ui.theme.UiDensity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -57,6 +60,12 @@ data class WorkflowRunState(
   val isRunning: Boolean = false,
   val stepStates: List<WorkflowStepRuntime> = emptyList(),
   val inputText: String = "",
+)
+
+data class PendingCodeDownload(
+  val fileName: String,
+  val mimeType: String,
+  val content: String,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -89,6 +98,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   private val _isSending = MutableStateFlow(false)
   val isSending: StateFlow<Boolean> = _isSending.asStateFlow()
+  private var chatJob: Job? = null
+
+  private val _activeModelOverride = MutableStateFlow<String?>(null)
+  val activeModelId: StateFlow<String> =
+    combine(settings, _activeModelOverride) { s, override ->
+      override ?: s.activeModelId
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), CuratedCatalog.CLAUDE_OPUS_55_ID)
+
+  private val _attachedFiles = MutableStateFlow<List<AttachedCodeFile>>(emptyList())
+  val attachedFiles: StateFlow<List<AttachedCodeFile>> = _attachedFiles.asStateFlow()
+
+  private val _pendingCodeDownload = MutableStateFlow<PendingCodeDownload?>(null)
+  val pendingCodeDownload: StateFlow<PendingCodeDownload?> = _pendingCodeDownload.asStateFlow()
 
   private val _modelSearch = MutableStateFlow("")
   val modelSearch: StateFlow<String> = _modelSearch.asStateFlow()
@@ -167,6 +189,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
       }
     }
+    viewModelScope.launch {
+      repo.settings.collect { s ->
+        if (_activeModelOverride.value == s.activeModelId) {
+          _activeModelOverride.value = null
+        }
+      }
+    }
   }
 
   fun consumeToast() { _toastMessage.value = null }
@@ -188,10 +217,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun selectSession(sessionId: String) { _activeSessionId.value = sessionId }
 
   fun startNewChat() {
+    chatJob?.cancel()
+    chatJob = null
+    _isSending.value = false
     viewModelScope.launch {
-      val created = repo.createNewSession(settings.value.activeModelId)
+      val created = repo.createNewSession(activeModelId.value)
       _activeSessionId.value = created.id
     }
+  }
+
+  fun stopGeneration() {
+    chatJob?.cancel()
+    chatJob = null
+    _isSending.value = false
+    _toastMessage.value = "Generation stopped"
   }
 
   fun deleteSession(sessionId: String) {
@@ -209,40 +248,207 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  // --- Code Attachments & Download ---
+  fun attachCodeFile(uri: Uri) {
+    if (_attachedFiles.value.size >= 5) {
+      _toastMessage.value = "Maximum 5 code files per message"
+      return
+    }
+    viewModelScope.launch {
+      val result =
+        withContext(Dispatchers.IO) {
+          CodeFileHelper.readCodeFile(appContext, uri, UUID.randomUUID().toString())
+        }
+      result.fold(
+        onSuccess = { file ->
+          val updated = _attachedFiles.value.filterNot { it.fileName == file.fileName } + file
+          _attachedFiles.value = updated
+          val note = if (file.unfinishedReason != null) " • Unfinished detected" else ""
+          _toastMessage.value = "Attached ${file.fileName} (${file.lineCount}L)$note"
+        },
+        onFailure = { err ->
+          _toastMessage.value = err.message ?: "Unsupported file type"
+        },
+      )
+    }
+  }
+
+  fun removeAttachment(id: String) {
+    _attachedFiles.value = _attachedFiles.value.filterNot { it.id == id }
+  }
+
+  fun clearAttachments() {
+    _attachedFiles.value = emptyList()
+  }
+
+  fun prepareCodeDownload(lang: String, code: String) {
+    val ext = CodeFileHelper.fileExtensionForLanguage(lang)
+    _pendingCodeDownload.value =
+      PendingCodeDownload(
+        fileName = CodeFileHelper.suggestedDownloadName(lang),
+        mimeType = CodeFileHelper.mimeTypeForExtension(ext),
+        content = code,
+      )
+  }
+
+  fun writePendingCodeToUri(uri: Uri) {
+    val pending = _pendingCodeDownload.value ?: return
+    _pendingCodeDownload.value = null
+    viewModelScope.launch {
+      runCatching {
+        withContext(Dispatchers.IO) {
+          appContext.contentResolver.openOutputStream(uri)?.use { out ->
+            out.write(pending.content.toByteArray(Charsets.UTF_8))
+          } ?: error("Could not open destination file.")
+        }
+      }.fold(
+        onSuccess = { _toastMessage.value = "Saved ${pending.fileName}" },
+        onFailure = { _toastMessage.value = "Save failed: ${it.message}" },
+      )
+    }
+  }
+
+  fun clearPendingCodeDownload() {
+    _pendingCodeDownload.value = null
+  }
+
   fun sendMessage(rawText: String) {
     val text = rawText.trim()
-    if (text.isEmpty() || _isSending.value) return
-    viewModelScope.launch {
-      _isSending.value = true
-      try {
-        val currentSession =
-          sessions.value.firstOrNull { it.id == _activeSessionId.value }
-            ?: repo.createNewSession(settings.value.activeModelId).also {
-              _activeSessionId.value = it.id
-            }
-        repo.sendMessage(currentSession.id, currentSession.title, text)
-      } finally {
-        _isSending.value = false
+    val files = _attachedFiles.value
+    if ((text.isEmpty() && files.isEmpty()) || _isSending.value) return
+    _attachedFiles.value = emptyList()
+
+    val displayText =
+      if (files.isEmpty()) {
+        text
+      } else {
+        val summary =
+          files.joinToString(", ") { f ->
+            if (f.unfinishedReason != null) "${f.fileName} (${f.lineCount}L, unfinished)"
+            else "${f.fileName} (${f.lineCount}L)"
+          }
+        val body =
+          text.ifBlank {
+            if (files.any { it.unfinishedReason != null }) "Continue this unfinished code cleanly."
+            else "Review the attached code file(s)."
+          }
+        "Attached: $summary\n\n$body"
       }
-    }
+
+    val promptOverride =
+      if (files.isNotEmpty()) CodeFileHelper.composePromptWithAttachments(text, files) else null
+
+    val modelAtSend = activeModelId.value
+    chatJob?.cancel()
+    chatJob =
+      viewModelScope.launch {
+        _isSending.value = true
+        try {
+          val currentSession =
+            sessions.value.firstOrNull { it.id == _activeSessionId.value }
+              ?: repo.createNewSession(modelAtSend).also {
+                _activeSessionId.value = it.id
+              }
+          repo.sendMessage(
+            sessionId = currentSession.id,
+            sessionTitleCurrent = currentSession.title,
+            userText = displayText,
+            aiPromptOverride = promptOverride,
+            activeModelOverride = modelAtSend,
+          )
+        } catch (_: CancellationException) {
+          // Stopped or model switched mid-flight
+        } finally {
+          _isSending.value = false
+          chatJob = null
+        }
+      }
+  }
+
+  fun continueUnfinishedCode(lang: String, code: String, reason: String?) {
+    val cleanCode =
+      code.replace("// [Response cut off by max_tokens — tap Continue Code to finish]", "").trimEnd()
+    val tail = cleanCode.takeLast(1200)
+    val langLabel = lang.ifBlank { "code" }
+    val displayText =
+      "Continue unfinished $langLabel" + (if (!reason.isNullOrBlank()) " ($reason)" else "")
+    val aiPrompt =
+      buildString {
+        append("The following ").append(langLabel).append(" code is unfinished")
+        if (!reason.isNullOrBlank()) append(" (issue: ").append(reason).append(")")
+        append(". Continue EXACTLY from where it stops without repeating already-written lines. ")
+        append("Keep matching indentation, preserve variable/function names, and close all open blocks cleanly inside a ```")
+        append(lang.ifBlank { "text" }).append(" code block.\n\n")
+        append("Tail of unfinished code:\n```").append(lang.ifBlank { "text" }).append('\n')
+        append(tail).append("\n```")
+      }
+
+    val modelAtSend = activeModelId.value
+    chatJob?.cancel()
+    chatJob =
+      viewModelScope.launch {
+        _isSending.value = true
+        try {
+          val currentSession =
+            sessions.value.firstOrNull { it.id == _activeSessionId.value }
+              ?: repo.createNewSession(modelAtSend).also {
+                _activeSessionId.value = it.id
+              }
+          repo.sendMessage(
+            sessionId = currentSession.id,
+            sessionTitleCurrent = currentSession.title,
+            userText = displayText,
+            aiPromptOverride = aiPrompt,
+            activeModelOverride = modelAtSend,
+          )
+        } catch (_: CancellationException) {
+          // Stopped or switched
+        } finally {
+          _isSending.value = false
+          chatJob = null
+        }
+      }
+  }
+
+  fun continueMessage(messageContent: String) {
+    val cleaned =
+      messageContent.replace("// [Response cut off by max_tokens — tap Continue Code to finish]", "").trimEnd()
+    val check = CodeFileHelper.detectUnfinishedCode(cleaned)
+    val reason =
+      check.reason
+        ?: if (messageContent.contains("cut off by max_tokens", ignoreCase = true)) {
+          "Hit max_tokens limit"
+        } else {
+          "Incomplete output"
+        }
+    val detectedFenceLang =
+      Regex("```([a-zA-Z0-9_+-]*)").findAll(cleaned).lastOrNull()?.groups?.get(1)?.value.orEmpty()
+    continueUnfinishedCode(detectedFenceLang.ifBlank { "code" }, cleaned, reason)
   }
 
   fun sendWorkflowOutputToChat(title: String, output: String) {
     if (output.isBlank()) return
-    viewModelScope.launch {
-      val created = repo.createNewSession(settings.value.activeModelId)
-      _activeSessionId.value = created.id
-      _isSending.value = true
-      try {
-        repo.sendMessage(
-          sessionId = created.id,
-          sessionTitleCurrent = title.take(40),
-          userText = "Here is the output from workflow \"$title\":\n\n$output\n\nSummarize next steps concisely.",
-        )
-      } finally {
-        _isSending.value = false
+    val modelAtSend = activeModelId.value
+    chatJob?.cancel()
+    chatJob =
+      viewModelScope.launch {
+        val created = repo.createNewSession(modelAtSend)
+        _activeSessionId.value = created.id
+        _isSending.value = true
+        try {
+          repo.sendMessage(
+            sessionId = created.id,
+            sessionTitleCurrent = title.take(40),
+            userText = "Here is the output from workflow \"$title\":\n\n$output\n\nSummarize next steps concisely.",
+            activeModelOverride = modelAtSend,
+          )
+        } catch (_: CancellationException) {
+          // Cancelled
+        } finally {
+          _isSending.value = false
+          chatJob = null
+        }
       }
-    }
   }
 
   // --- Models ---
@@ -252,9 +458,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   fun setEnabledOnly(enabled: Boolean) { _enabledOnly.value = enabled }
 
   fun selectActiveModel(modelId: String) {
+    val wasSending = _isSending.value
+    if (wasSending) {
+      chatJob?.cancel()
+      chatJob = null
+      _isSending.value = false
+    }
+    _activeModelOverride.value = modelId
     viewModelScope.launch {
       repo.updateSettings { it.copy(activeModelId = modelId) }
-      _toastMessage.value = "Active model: $modelId"
+      _toastMessage.value =
+        if (wasSending) "Stopped & switched to $modelId"
+        else "Switched to $modelId"
     }
   }
 
@@ -263,6 +478,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun resetToClaudeOnly() {
+    chatJob?.cancel()
+    chatJob = null
+    _isSending.value = false
+    _activeModelOverride.value = CuratedCatalog.CLAUDE_OPUS_55_ID
     viewModelScope.launch {
       repo.enableOnlyModel(CuratedCatalog.CLAUDE_OPUS_55_ID)
       _toastMessage.value = "Only Claude Opus 5.5 is enabled"
@@ -602,6 +821,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun wipeAllLocalData() {
+    chatJob?.cancel()
+    chatJob = null
+    _isSending.value = false
+    _activeModelOverride.value = CuratedCatalog.CLAUDE_OPUS_55_ID
+    _attachedFiles.value = emptyList()
+    _pendingCodeDownload.value = null
     viewModelScope.launch {
       repo.wipeAllLocalData()
       _activeSessionId.value = null

@@ -7,20 +7,27 @@ import com.example.data.model.ModelSource
 import com.example.data.model.ProbeAction
 import com.example.data.model.ProbeResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 data class ChatCompletionResult(
   val reply: String,
   val latencyMs: Long,
   val resolvedModel: String,
+  val wasCutOff: Boolean = false,
 )
 
 data class CatalogSyncResult(
@@ -34,9 +41,9 @@ class GatewayClient {
 
   private val chatHttp =
     OkHttpClient.Builder()
-      .connectTimeout(15, TimeUnit.SECONDS)
-      .readTimeout(90, TimeUnit.SECONDS)
-      .writeTimeout(20, TimeUnit.SECONDS)
+      .connectTimeout(12, TimeUnit.SECONDS)
+      .readTimeout(45, TimeUnit.SECONDS)
+      .writeTimeout(18, TimeUnit.SECONDS)
       .build()
 
   private val probeHttp =
@@ -45,6 +52,22 @@ class GatewayClient {
       .readTimeout(15, TimeUnit.SECONDS)
       .writeTimeout(10, TimeUnit.SECONDS)
       .build()
+
+  private suspend fun Call.awaitResponse(): Response =
+    suspendCancellableCoroutine { cont ->
+      cont.invokeOnCancellation { cancel() }
+      enqueue(
+        object : Callback {
+          override fun onFailure(call: Call, e: IOException) {
+            if (!cont.isCancelled) cont.resumeWithException(e)
+          }
+
+          override fun onResponse(call: Call, response: Response) {
+            cont.resume(response)
+          }
+        }
+      )
+    }
 
   suspend fun sendChatCompletion(
     baseUrl: String,
@@ -93,16 +116,16 @@ class GatewayClient {
         reqBuilder.header("Authorization", "Bearer $apiKey")
       }
 
-      chatHttp.newCall(reqBuilder.build()).execute().use { resp ->
+      chatHttp.newCall(reqBuilder.build()).awaitResponse().use { resp ->
         val bodyStr = resp.body?.string().orEmpty()
         if (!resp.isSuccessful) {
           throw IOException(extractErrorMessage(resp.code, bodyStr))
         }
         val json = JSONObject(bodyStr)
-        val choices = json.optJSONArray("choices")
+        val choice = json.optJSONArray("choices")?.optJSONObject(0)
+        val finishReason = choice?.optString("finish_reason").orEmpty()
         val content =
-          choices
-            ?.optJSONObject(0)
+          choice
             ?.optJSONObject("message")
             ?.let { msgObj ->
               val rawContent = msgObj.opt("content")
@@ -126,7 +149,12 @@ class GatewayClient {
         if (content.isBlank()) {
           throw IOException("Gateway responded HTTP ${resp.code} with an empty reply.")
         }
-        ChatCompletionResult(reply = content, latencyMs = elapsedMs, resolvedModel = returnedModel)
+        ChatCompletionResult(
+          reply = content,
+          latencyMs = elapsedMs,
+          resolvedModel = returnedModel,
+          wasCutOff = finishReason.equals("length", ignoreCase = true),
+        )
       }
     }
 
@@ -134,10 +162,10 @@ class GatewayClient {
       return@withContext openAiResult
     }
 
-    // Optional fallback for Anthropic-only FCC endpoints (/v1/messages)
+    // Fallback for Anthropic-only FCC endpoints (/v1/messages)
     val anthropicResult = runCatching {
       val messages = JSONArray()
-      history.takeLast(14).forEach { msg ->
+      history.takeLast(historyWindow.coerceIn(2, 40)).forEach { msg ->
         if (msg.role == "user" || msg.role == "assistant") {
           messages.put(JSONObject().put("role", msg.role).put("content", msg.content))
         }
@@ -146,7 +174,7 @@ class GatewayClient {
       val payload =
         JSONObject()
           .put("model", modelId)
-          .put("max_tokens", 1024)
+          .put("max_tokens", maxTokens.coerceIn(128, 8192))
           .put("messages", messages)
       if (systemPrompt.isNotBlank()) {
         payload.put("system", systemPrompt)
@@ -159,12 +187,13 @@ class GatewayClient {
           .header("Content-Type", "application/json")
           .header("anthropic-version", "2023-06-01")
           .build()
-      chatHttp.newCall(req).execute().use { resp ->
+      chatHttp.newCall(req).awaitResponse().use { resp ->
         val bodyStr = resp.body?.string().orEmpty()
         if (!resp.isSuccessful) {
           throw IOException(extractErrorMessage(resp.code, bodyStr))
         }
         val json = JSONObject(bodyStr)
+        val stopReason = json.optString("stop_reason")
         val contentArr = json.optJSONArray("content")
         val text =
           buildString {
@@ -183,6 +212,7 @@ class GatewayClient {
           reply = text,
           latencyMs = elapsedMs,
           resolvedModel = json.optString("model").ifBlank { modelId },
+          wasCutOff = stopReason.equals("max_tokens", ignoreCase = true),
         )
       }
     }
@@ -200,7 +230,7 @@ class GatewayClient {
             .header("Accept", "application/json")
             .build()
 
-        probeHttp.newCall(req).execute().use { resp ->
+        probeHttp.newCall(req).awaitResponse().use { resp ->
           val bodyStr = resp.body?.string().orEmpty()
           if (!resp.isSuccessful) {
             throw IOException(extractErrorMessage(resp.code, bodyStr))
@@ -251,8 +281,8 @@ class GatewayClient {
                 supportsTools = true,
                 supportsVision = supportsVision,
                 isFree = isFree,
-                isEnabledInConfig = isFree,
-                isFavorite = id == CuratedCatalog.KILO_AUTO_FREE_ID,
+                isEnabledInConfig = false,
+                isFavorite = false,
                 description = desc,
                 fccRouteHint = if (id == CuratedCatalog.KILO_AUTO_FREE_ID) "$customProviderId/$id" else "Kilo Gateway",
               )
@@ -283,7 +313,7 @@ class GatewayClient {
     val url = "${fccBaseUrl.trimEnd('/')}/health"
     try {
       val req = Request.Builder().url(url).get().build()
-      probeHttp.newCall(req).execute().use { resp ->
+      probeHttp.newCall(req).awaitResponse().use { resp ->
         val body = resp.body?.string().orEmpty()
         val ms = (System.nanoTime() - startNs) / 1_000_000L
         ProbeResult(
@@ -335,7 +365,7 @@ class GatewayClient {
           .post(bodyJson.toString().toRequestBody(jsonMediaType))
           .header("Content-Type", "application/json")
           .build()
-      probeHttp.newCall(req).execute().use { resp ->
+      probeHttp.newCall(req).awaitResponse().use { resp ->
         val body = resp.body?.string().orEmpty()
         val ms = (System.nanoTime() - startNs) / 1_000_000L
         val providerId =
@@ -386,7 +416,7 @@ class GatewayClient {
           .post(bodyJson.toString().toRequestBody(jsonMediaType))
           .header("Content-Type", "application/json")
           .build()
-      probeHttp.newCall(req).execute().use { resp ->
+      probeHttp.newCall(req).awaitResponse().use { resp ->
         val body = resp.body?.string().orEmpty()
         val ms = (System.nanoTime() - startNs) / 1_000_000L
         ProbeResult(
@@ -428,7 +458,7 @@ class GatewayClient {
           .header("Content-Type", "application/json")
           .header("anthropic-version", "2023-06-01")
           .build()
-      probeHttp.newCall(req).execute().use { resp ->
+      probeHttp.newCall(req).awaitResponse().use { resp ->
         val body = resp.body?.string().orEmpty()
         val ms = (System.nanoTime() - startNs) / 1_000_000L
         ProbeResult(

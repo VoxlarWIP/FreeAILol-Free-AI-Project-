@@ -182,6 +182,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun FaiMainApp(vm: MainViewModel) {
   val settings by vm.settings.collectAsStateWithLifecycle()
+  val activeModelId by vm.activeModelId.collectAsStateWithLifecycle()
   val aiPreferences by vm.aiPreferences.collectAsStateWithLifecycle()
   val models by vm.models.collectAsStateWithLifecycle()
   val filteredModels by vm.filteredModels.collectAsStateWithLifecycle()
@@ -190,6 +191,8 @@ private fun FaiMainApp(vm: MainViewModel) {
   val sessions by vm.sessions.collectAsStateWithLifecycle()
   val activeSessionId by vm.activeSessionId.collectAsStateWithLifecycle()
   val activeMessages by vm.activeMessages.collectAsStateWithLifecycle()
+  val attachedFiles by vm.attachedFiles.collectAsStateWithLifecycle()
+  val pendingCodeDownload by vm.pendingCodeDownload.collectAsStateWithLifecycle()
   val isSending by vm.isSending.collectAsStateWithLifecycle()
   val modelSearch by vm.modelSearch.collectAsStateWithLifecycle()
   val selectedFamily by vm.selectedFamily.collectAsStateWithLifecycle()
@@ -212,6 +215,21 @@ private fun FaiMainApp(vm: MainViewModel) {
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
       if (uri != null) vm.importBackupFromUri(uri)
     }
+
+  val codeFilePickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) vm.attachCodeFile(uri)
+    }
+
+  val saveCodeFileLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+      if (uri != null) vm.writePendingCodeToUri(uri) else vm.clearPendingCodeDownload()
+    }
+
+  LaunchedEffect(pendingCodeDownload) {
+    val pending = pendingCodeDownload ?: return@LaunchedEffect
+    saveCodeFileLauncher.launch(pending.fileName)
+  }
 
   val navController = rememberNavController()
   val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -283,6 +301,7 @@ private fun FaiMainApp(vm: MainViewModel) {
             navController = navController,
             vm = vm,
             settings = settings,
+            activeModelId = activeModelId,
             aiPreferences = aiPreferences,
             models = models,
             filteredModels = filteredModels,
@@ -291,6 +310,7 @@ private fun FaiMainApp(vm: MainViewModel) {
             sessions = sessions,
             activeSessionId = activeSessionId,
             activeMessages = activeMessages,
+            attachedFiles = attachedFiles,
             isSending = isSending,
             modelSearch = modelSearch,
             selectedFamily = selectedFamily,
@@ -303,6 +323,7 @@ private fun FaiMainApp(vm: MainViewModel) {
             snapshotInfo = snapshotInfo,
             onNavigateToChat = { navigateTo(ROUTE_CHAT) },
             onNavigateToSettings = { navigateTo(ROUTE_SETTINGS) },
+            onRequestPickCodeFile = { codeFilePickerLauncher.launch(arrayOf("*/*")) },
             onRequestDownloadBackup = { exportBackupLauncher.launch(BackupManager.suggestFileName()) },
             onRequestUploadBackup = { importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
             modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -346,6 +367,7 @@ private fun FaiMainApp(vm: MainViewModel) {
           navController = navController,
           vm = vm,
           settings = settings,
+          activeModelId = activeModelId,
           aiPreferences = aiPreferences,
           models = models,
           filteredModels = filteredModels,
@@ -354,6 +376,7 @@ private fun FaiMainApp(vm: MainViewModel) {
           sessions = sessions,
           activeSessionId = activeSessionId,
           activeMessages = activeMessages,
+          attachedFiles = attachedFiles,
           isSending = isSending,
           modelSearch = modelSearch,
           selectedFamily = selectedFamily,
@@ -366,6 +389,7 @@ private fun FaiMainApp(vm: MainViewModel) {
           snapshotInfo = snapshotInfo,
           onNavigateToChat = { navigateTo(ROUTE_CHAT) },
           onNavigateToSettings = { navigateTo(ROUTE_SETTINGS) },
+          onRequestPickCodeFile = { codeFilePickerLauncher.launch(arrayOf("*/*")) },
           onRequestDownloadBackup = { exportBackupLauncher.launch(BackupManager.suggestFileName()) },
           onRequestUploadBackup = { importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
           modifier =
@@ -413,6 +437,7 @@ private fun FaiNavHost(
   navController: NavHostController,
   vm: MainViewModel,
   settings: com.example.data.model.AppSettings,
+  activeModelId: String,
   aiPreferences: com.example.data.model.AiPreferences,
   models: List<com.example.data.model.ModelItem>,
   filteredModels: List<com.example.data.model.ModelItem>,
@@ -421,6 +446,7 @@ private fun FaiNavHost(
   sessions: List<com.example.data.model.ChatSession>,
   activeSessionId: String?,
   activeMessages: List<com.example.data.model.ChatMessage>,
+  attachedFiles: List<com.example.data.local.AttachedCodeFile>,
   isSending: Boolean,
   modelSearch: String,
   selectedFamily: com.example.data.model.ModelFamily,
@@ -433,6 +459,7 @@ private fun FaiNavHost(
   snapshotInfo: com.example.data.local.LocalSnapshotInfo,
   onNavigateToChat: () -> Unit,
   onNavigateToSettings: () -> Unit,
+  onRequestPickCodeFile: () -> Unit,
   onRequestDownloadBackup: () -> Unit,
   onRequestUploadBackup: () -> Unit,
   modifier: Modifier = Modifier,
@@ -441,13 +468,21 @@ private fun FaiNavHost(
     composable(ROUTE_CHAT) {
       ChatScreen(
         settings = settings,
+        activeModelId = activeModelId,
         aiMemoryActive = aiPreferences.isEnabled,
         models = models,
         sessions = sessions,
         activeSessionId = activeSessionId,
         messages = activeMessages,
+        attachedFiles = attachedFiles,
         isSending = isSending,
         onSendMessage = vm::sendMessage,
+        onPickCodeFile = onRequestPickCodeFile,
+        onRemoveAttachment = vm::removeAttachment,
+        onStopGeneration = vm::stopGeneration,
+        onDownloadCode = vm::prepareCodeDownload,
+        onContinueCode = vm::continueUnfinishedCode,
+        onContinueMessage = vm::continueMessage,
         onNewChat = vm::startNewChat,
         onSelectSession = vm::selectSession,
         onDeleteSession = vm::deleteSession,
@@ -477,7 +512,7 @@ private fun FaiNavHost(
       ModelsScreen(
         allModels = models,
         filteredModels = filteredModels,
-        activeModelId = settings.activeModelId,
+        activeModelId = activeModelId,
         searchQuery = modelSearch,
         selectedFamily = selectedFamily,
         freeOnly = freeOnly,

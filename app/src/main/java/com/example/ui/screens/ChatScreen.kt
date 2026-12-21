@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -33,19 +35,23 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -58,6 +64,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +90,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.local.AttachedCodeFile
+import com.example.data.local.CodeFileHelper
 import com.example.data.model.AppSettings
 import com.example.data.model.ChatMessage
 import com.example.data.model.ChatSession
@@ -101,13 +111,21 @@ import java.util.Locale
 @Composable
 fun ChatScreen(
   settings: AppSettings,
+  activeModelId: String,
   aiMemoryActive: Boolean,
   models: List<ModelItem>,
   sessions: List<ChatSession>,
   activeSessionId: String?,
   messages: List<ChatMessage>,
+  attachedFiles: List<AttachedCodeFile>,
   isSending: Boolean,
   onSendMessage: (String) -> Unit,
+  onPickCodeFile: () -> Unit,
+  onRemoveAttachment: (String) -> Unit,
+  onStopGeneration: () -> Unit,
+  onDownloadCode: (lang: String, code: String) -> Unit,
+  onContinueCode: (lang: String, code: String, reason: String?) -> Unit,
+  onContinueMessage: (String) -> Unit,
   onNewChat: () -> Unit,
   onSelectSession: (String) -> Unit,
   onDeleteSession: (String) -> Unit,
@@ -128,16 +146,18 @@ fun ChatScreen(
 
   val listState = rememberLazyListState()
   val activeModel =
-    remember(models, settings.activeModelId) {
-      models.firstOrNull { it.id == settings.activeModelId }
+    remember(models, activeModelId) {
+      models.firstOrNull { it.id == activeModelId }
     }
-  val resolvedModelLabel = settings.resolvedModelIdForChat(settings.activeModelId)
+  val resolvedModelLabel = settings.resolvedModelIdForChat(activeModelId)
   val isAliasedDirect =
     settings.gatewayModeEnum == GatewayMode.KILO_DIRECT &&
-      resolvedModelLabel != settings.activeModelId
+      resolvedModelLabel != activeModelId
+
+  val canSend = (promptText.isNotBlank() || attachedFiles.isNotEmpty()) && !isSending
 
   val triggerSend: (String) -> Unit = { raw ->
-    if (raw.isNotBlank() && !isSending) {
+    if ((raw.isNotBlank() || attachedFiles.isNotEmpty()) && !isSending) {
       if (settings.enableHaptics) {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
       }
@@ -195,7 +215,7 @@ fun ChatScreen(
               Spacer(Modifier.width(8.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = activeModel?.displayName ?: settings.activeModelId,
+                  text = activeModel?.displayName ?: activeModelId,
                   style = MaterialTheme.typography.titleSmall,
                   color = cs.onSurface,
                   maxLines = 1,
@@ -250,10 +270,11 @@ fun ChatScreen(
     ) {
       if (messages.isEmpty() && !isSending) {
         ChatEmptyState(
-          settings = settings,
+          activeModelId = activeModelId,
           aiMemoryActive = aiMemoryActive,
           onPromptSelected = triggerSend,
           onOpenModels = { showModelSheet = true },
+          onPickCodeFile = onPickCodeFile,
         )
       } else {
         LazyColumn(
@@ -278,11 +299,17 @@ fun ChatScreen(
                 onSelectGatewayMode(GatewayMode.KILO_DIRECT)
                 onSelectModel(CuratedCatalog.CLAUDE_OPUS_55_ID)
               },
+              onDownloadCode = onDownloadCode,
+              onContinueCode = onContinueCode,
+              onContinueMessage = onContinueMessage,
             )
           }
           if (isSending) {
             item(key = "typing_indicator") {
-              TypingIndicatorRow(modelLabel = settings.activeModelId)
+              TypingIndicatorRow(
+                modelLabel = activeModel?.displayName ?: activeModelId,
+                onStop = onStopGeneration,
+              )
             }
           }
         }
@@ -298,22 +325,125 @@ fun ChatScreen(
         if (studio.borderWidth > 0.dp) {
           Box(Modifier.fillMaxWidth().height(1.dp).background(studio.hairline))
         }
+        if (attachedFiles.isNotEmpty()) {
+          Row(
+            modifier =
+              Modifier
+                .widthIn(max = 840.dp)
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            attachedFiles.forEach { file ->
+              val isUnfinished = file.unfinishedReason != null
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (isUnfinished) studio.amberContainer.copy(alpha = 0.5f) else cs.surfaceContainerHigh,
+                border = BorderStroke(1.dp, if (isUnfinished) studio.amber.copy(alpha = 0.6f) else studio.hairline),
+              ) {
+                Row(
+                  modifier = Modifier.padding(start = 10.dp, end = 2.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Code,
+                    contentDescription = null,
+                    tint = if (isUnfinished) studio.amber else cs.primary,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                    Text(
+                      text = file.fileName,
+                      style = MaterialTheme.typography.labelMedium,
+                      color = cs.onSurface,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                      text =
+                        if (isUnfinished) "${file.language.uppercase(Locale.US)} • ${file.lineCount}L • UNFINISHED"
+                        else "${file.language.uppercase(Locale.US)} • ${file.lineCount}L",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = if (isUnfinished) studio.amber else cs.onSurfaceVariant,
+                      maxLines = 1,
+                    )
+                  }
+                  IconButton(
+                    onClick = { onRemoveAttachment(file.id) },
+                    modifier = Modifier.testTag("remove_attachment_${file.extension}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Close,
+                      contentDescription = "Remove ${file.fileName}",
+                      tint = cs.onSurfaceVariant,
+                      modifier = Modifier.size(16.dp),
+                    )
+                  }
+                }
+              }
+            }
+            if (attachedFiles.any { it.unfinishedReason != null } && !isSending) {
+              Surface(
+                modifier =
+                  Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable {
+                      triggerSend("Analyze the attached unfinished code and continue cleanly from where it stops.")
+                    }
+                    .testTag("quick_finish_code_chip"),
+                shape = RoundedCornerShape(999.dp),
+                color = cs.primaryContainer,
+                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.5f)),
+              ) {
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                  Icon(Icons.Rounded.PlayArrow, null, tint = cs.primary, modifier = Modifier.size(16.dp))
+                  Text(
+                    "Finish code",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = cs.primary,
+                    maxLines = 1,
+                  )
+                }
+              }
+            }
+          }
+        }
         Row(
           modifier =
             Modifier
               .widthIn(max = 840.dp)
               .fillMaxWidth()
-              .padding(horizontal = 12.dp, vertical = 10.dp),
+              .padding(horizontal = 8.dp, vertical = 10.dp),
           verticalAlignment = Alignment.Bottom,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+          IconButton(
+            onClick = onPickCodeFile,
+            modifier = Modifier.testTag("chat_attach_code_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.AttachFile,
+              contentDescription = "Attach code file",
+              tint = if (attachedFiles.isNotEmpty()) cs.primary else cs.onSurfaceVariant,
+            )
+          }
           OutlinedTextField(
             value = promptText,
             onValueChange = { promptText = it },
             modifier = Modifier.weight(1f).testTag("chat_prompt_input"),
             placeholder = {
               Text(
-                text = "Message ${activeModel?.displayName ?: settings.activeModelId}…",
+                text =
+                  if (attachedFiles.isNotEmpty()) "Ask about attached code…"
+                  else "Message ${activeModel?.displayName ?: activeModelId}…",
                 style = MaterialTheme.typography.bodyMedium,
                 color = cs.onSurfaceVariant,
                 maxLines = 1,
@@ -329,9 +459,11 @@ fun ChatScreen(
             keyboardActions =
               KeyboardActions(
                 onSend = {
-                  val out = promptText
-                  promptText = ""
-                  triggerSend(out)
+                  if (canSend) {
+                    val out = promptText
+                    promptText = ""
+                    triggerSend(out)
+                  }
                 }
               ),
             colors =
@@ -342,27 +474,50 @@ fun ChatScreen(
                 unfocusedBorderColor = studio.hairline,
               ),
           )
-          Surface(
-            modifier =
-              Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(enabled = promptText.isNotBlank() && !isSending) {
-                  val sending = promptText
-                  promptText = ""
-                  triggerSend(sending)
-                }
-                .testTag("chat_send_button"),
-            shape = CircleShape,
-            color = if (promptText.isNotBlank() && !isSending) cs.primary else cs.surfaceContainerHighest,
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Rounded.Send,
-                contentDescription = stringResource(R.string.cd_send_message),
-                tint = if (promptText.isNotBlank() && !isSending) cs.onPrimary else cs.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-              )
+          if (isSending) {
+            Surface(
+              modifier =
+                Modifier
+                  .size(48.dp)
+                  .clip(CircleShape)
+                  .clickable { onStopGeneration() }
+                  .testTag("chat_stop_button"),
+              shape = CircleShape,
+              color = cs.errorContainer,
+              border = BorderStroke(1.dp, cs.error.copy(alpha = 0.6f)),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Rounded.Stop,
+                  contentDescription = "Stop generation",
+                  tint = cs.error,
+                  modifier = Modifier.size(22.dp),
+                )
+              }
+            }
+          } else {
+            Surface(
+              modifier =
+                Modifier
+                  .size(48.dp)
+                  .clip(CircleShape)
+                  .clickable(enabled = canSend) {
+                    val sending = promptText
+                    promptText = ""
+                    triggerSend(sending)
+                  }
+                  .testTag("chat_send_button"),
+              shape = CircleShape,
+              color = if (canSend) cs.primary else cs.surfaceContainerHighest,
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Rounded.Send,
+                  contentDescription = stringResource(R.string.cd_send_message),
+                  tint = if (canSend) cs.onPrimary else cs.onSurfaceVariant,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
             }
           }
         }
@@ -370,9 +525,15 @@ fun ChatScreen(
     }
   }
 
-  // Model Picker Bottom Sheet (enabled models prioritized)
+  // Model Picker Bottom Sheet (enabled models prioritized, instant stop & switch)
   if (showModelSheet) {
-    val enabledFirst = remember(models) { models.sortedByDescending { it.isEnabledInConfig } }
+    val enabledFirst =
+      remember(models) {
+        models.sortedWith(
+          compareByDescending<ModelItem> { it.isEnabledInConfig }
+            .thenBy { it.displayName.lowercase(Locale.US) }
+        )
+      }
     ModalBottomSheet(
       onDismissRequest = { showModelSheet = false },
       sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -383,7 +544,16 @@ fun ChatScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-          Text("Active Model & Route", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Active Model & Route", style = MaterialTheme.typography.titleLarge)
+            Text(
+              text = "Active: $activeModelId",
+              style = MaterialTheme.typography.labelSmall,
+              color = cs.primary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
           IconButton(onClick = { showModelSheet = false }) { Icon(Icons.Rounded.Close, "Close") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -395,10 +565,46 @@ fun ChatScreen(
             )
           }
         }
-        Text("Endpoint: ${settings.effectiveChatBaseUrl()}", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+        if (isSending) {
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = cs.errorContainer.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, cs.error.copy(alpha = 0.4f)),
+          ) {
+            Text(
+              text = "Request in progress — tapping any model below stops it and switches immediately.",
+              style = MaterialTheme.typography.labelSmall,
+              color = cs.onErrorContainer,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+          }
+        }
+        if (isAliasedDirect) {
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            color = studio.amberContainer.copy(alpha = 0.45f),
+            border = BorderStroke(1.dp, studio.amber.copy(alpha = 0.4f)),
+          ) {
+            Text(
+              text = "Kilo Direct bridges Claude aliases via $resolvedModelLabel. Upstream replies show the actual model (e.g. nvidia/nemotron) after →.",
+              style = MaterialTheme.typography.labelSmall,
+              color = cs.onSurface,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+          }
+        }
+        Text(
+          "Endpoint: ${settings.effectiveChatBaseUrl()}",
+          style = MaterialTheme.typography.labelSmall,
+          color = cs.onSurfaceVariant,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
         LazyColumn(modifier = Modifier.fillMaxWidth().height(340.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           items(enabledFirst, key = { it.id }) { model ->
-            val selected = model.id == settings.activeModelId
+            val selected = model.id == activeModelId
             Surface(
               modifier =
                 Modifier
@@ -407,7 +613,8 @@ fun ChatScreen(
                   .clickable {
                     onSelectModel(model.id)
                     showModelSheet = false
-                  },
+                  }
+                  .testTag("picker_model_${model.id}"),
               shape = RoundedCornerShape(studio.cornerRadius),
               color = if (selected) cs.primaryContainer.copy(alpha = 0.5f) else cs.surfaceContainer,
               border = BorderStroke(1.dp, if (selected) cs.primary else studio.hairline),
@@ -433,6 +640,8 @@ fun ChatScreen(
                 }
                 if (selected) {
                   Icon(Icons.Rounded.CheckCircle, "Selected", tint = cs.primary, modifier = Modifier.size(20.dp))
+                } else {
+                  StatusPill(if (isSending) "STOP & USE" else "USE", cs.surfaceContainerHigh, cs.primary)
                 }
               }
             }
@@ -508,10 +717,11 @@ fun ChatScreen(
 
 @Composable
 private fun ChatEmptyState(
-  settings: AppSettings,
+  activeModelId: String,
   aiMemoryActive: Boolean,
   onPromptSelected: (String) -> Unit,
   onOpenModels: () -> Unit,
+  onPickCodeFile: () -> Unit,
 ) {
   val cs = MaterialTheme.colorScheme
   val studio = LocalStudioColors.current
@@ -520,7 +730,7 @@ private fun ChatEmptyState(
     listOf(
       "Reply with exactly: ok" to "Quick zero-key gateway ping",
       "Give me a 1-line PowerShell check for http://127.0.0.1:8082/health." to "FCC server health command",
-      "Explain how OpenCode maps Claude Opus 5.5 through Free Claude Code." to "How Claude 5.5 routing works",
+      "Write a small Lua script helper with comments." to "Syntax-highlighted code demo",
     )
 
   LazyColumn(
@@ -547,7 +757,7 @@ private fun ChatEmptyState(
         Text("fAI.lol", style = MaterialTheme.typography.headlineMedium, color = cs.onBackground)
         Spacer(Modifier.height(4.dp))
         Text(
-          "Minimalist zero-key AI workspace powered by ${settings.activeModelId}.",
+          "Minimalist zero-key AI workspace powered by $activeModelId.",
           style = MaterialTheme.typography.bodyMedium,
           color = cs.onSurfaceVariant,
         )
@@ -602,7 +812,7 @@ private fun ChatEmptyState(
         ) {
           Icon(Icons.Rounded.Shield, null, tint = studio.amber, modifier = Modifier.size(16.dp))
           Text(
-            "Local-only storage (com.fai.lol). Download a backup in Settings before uninstalling.",
+            "Local-only storage (com.fai.lol). Upload code files (.lua, .luau, .ks, .jar, .txt & more) directly in chat.",
             style = MaterialTheme.typography.bodySmall,
             color = cs.onSurfaceVariant,
           )
@@ -610,10 +820,17 @@ private fun ChatEmptyState(
       }
     }
     item {
-      OutlinedButton(onClick = onOpenModels) {
-        Icon(Icons.Rounded.Hub, null, Modifier.size(16.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Manage Models")
+      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedButton(onClick = onPickCodeFile, modifier = Modifier.testTag("empty_upload_code_button")) {
+          Icon(Icons.Rounded.AttachFile, null, Modifier.size(16.dp))
+          Spacer(Modifier.width(6.dp))
+          Text("Upload Code")
+        }
+        OutlinedButton(onClick = onOpenModels) {
+          Icon(Icons.Rounded.Hub, null, Modifier.size(16.dp))
+          Spacer(Modifier.width(6.dp))
+          Text("Models")
+        }
       }
     }
   }
@@ -626,6 +843,9 @@ private fun ChatMessageBubble(
   onCopy: () -> Unit,
   onRetry: () -> Unit,
   onSwitchClaudeDefault: () -> Unit,
+  onDownloadCode: (lang: String, code: String) -> Unit,
+  onContinueCode: (lang: String, code: String, reason: String?) -> Unit,
+  onContinueMessage: (String) -> Unit,
 ) {
   val cs = MaterialTheme.colorScheme
   val studio = LocalStudioColors.current
@@ -674,11 +894,22 @@ private fun ChatMessageBubble(
             }
           }
 
+          val blocks =
+            remember(message.content, settings.enableMarkdownCode) {
+              if (settings.enableMarkdownCode) parseMessageBlocks(message.content)
+              else listOf(MessageBlock(false, "", message.content, false))
+            }
+
           if (settings.enableMarkdownCode) {
-            val blocks = remember(message.content) { parseMessageBlocks(message.content) }
             blocks.forEach { block ->
               if (block.isCode) {
-                CodeBlockCard(label = block.lang.ifBlank { "code" }, code = block.text)
+                CodeBlockCard(
+                  label = block.lang.ifBlank { "code" },
+                  code = block.text,
+                  onDownload = onDownloadCode,
+                  onContinueCode = if (!isUser && !message.isError) onContinueCode else null,
+                  forceUnfinishedReason = if (block.isUnclosedFence) "Unclosed code fence" else null,
+                )
               } else if (block.text.isNotBlank()) {
                 Text(
                   text = block.text,
@@ -703,6 +934,28 @@ private fun ChatMessageBubble(
                   else -> cs.onSurface
                 },
             )
+          }
+
+          val showContinueMessageButton =
+            remember(message.content, isUser, message.isError, blocks) {
+              if (isUser || message.isError) false
+              else {
+                val hasCutOffMarker = message.content.contains("cut off by max_tokens", ignoreCase = true)
+                val hasUnclosedFence = blocks.any { it.isUnclosedFence }
+                val hasCodeBlock = blocks.any { it.isCode }
+                hasCutOffMarker || (!hasUnclosedFence && !hasCodeBlock && CodeFileHelper.detectUnfinishedCode(message.content).isUnfinished)
+              }
+            }
+
+          if (showContinueMessageButton) {
+            OutlinedButton(
+              onClick = { onContinueMessage(message.content) },
+              modifier = Modifier.testTag("continue_message_button"),
+            ) {
+              Icon(Icons.Rounded.PlayArrow, null, Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("Continue Code")
+            }
           }
 
           if (message.isError) {
@@ -762,7 +1015,10 @@ private fun ChatMessageBubble(
 }
 
 @Composable
-private fun TypingIndicatorRow(modelLabel: String) {
+private fun TypingIndicatorRow(
+  modelLabel: String,
+  onStop: () -> Unit,
+) {
   val cs = MaterialTheme.colorScheme
   val transition = rememberInfiniteTransition(label = "typing")
   val pulse by
@@ -779,27 +1035,38 @@ private fun TypingIndicatorRow(modelLabel: String) {
     border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.3f)),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+      modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       Icon(Icons.Rounded.AutoAwesome, null, tint = cs.primary, modifier = Modifier.size(16.dp).alpha(pulse))
       Text(
         text = "Thinking ($modelLabel)…",
         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
         color = cs.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f, fill = false),
       )
+      TextButton(onClick = onStop, modifier = Modifier.testTag("typing_stop_button")) {
+        Text("Stop", color = cs.error, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+      }
     }
   }
 }
 
-private data class MessageBlock(val isCode: Boolean, val lang: String, val text: String)
+private data class MessageBlock(
+  val isCode: Boolean,
+  val lang: String,
+  val text: String,
+  val isUnclosedFence: Boolean = false,
+)
 
 private fun parseMessageBlocks(content: String): List<MessageBlock> {
-  val regex = Regex("```([a-zA-Z0-9_+-]*)\\n([\\s\\S]*?)```")
+  val closedRegex = Regex("```([a-zA-Z0-9_+-]*)\\n([\\s\\S]*?)```")
   val result = mutableListOf<MessageBlock>()
   var cursor = 0
-  regex.findAll(content).forEach { match ->
+  closedRegex.findAll(content).forEach { match ->
     if (match.range.first > cursor) {
       val plain = content.substring(cursor, match.range.first).trim()
       if (plain.isNotEmpty()) result.add(MessageBlock(false, "", plain))
@@ -810,8 +1077,18 @@ private fun parseMessageBlocks(content: String): List<MessageBlock> {
     cursor = match.range.last + 1
   }
   if (cursor < content.length) {
-    val tail = content.substring(cursor).trim()
-    if (tail.isNotEmpty()) result.add(MessageBlock(false, "", tail))
+    val tail = content.substring(cursor)
+    val openFenceMatch = Regex("```([a-zA-Z0-9_+-]*)\\n([\\s\\S]*)$").find(tail)
+    if (openFenceMatch != null) {
+      val beforeFence = tail.substring(0, openFenceMatch.range.first).trim()
+      if (beforeFence.isNotEmpty()) result.add(MessageBlock(false, "", beforeFence))
+      val lang = openFenceMatch.groups[1]?.value.orEmpty()
+      val code = openFenceMatch.groups[2]?.value.orEmpty().trimEnd()
+      result.add(MessageBlock(isCode = true, lang = lang, text = code, isUnclosedFence = true))
+    } else {
+      val trimmedTail = tail.trim()
+      if (trimmedTail.isNotEmpty()) result.add(MessageBlock(false, "", trimmedTail))
+    }
   }
   return if (result.isEmpty()) listOf(MessageBlock(false, "", content)) else result
 }

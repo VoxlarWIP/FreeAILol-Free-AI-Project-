@@ -150,12 +150,14 @@ class FreeAILolRepository(
     sessionId: String,
     sessionTitleCurrent: String,
     userText: String,
+    aiPromptOverride: String? = null,
+    activeModelOverride: String? = null,
   ): Result<ChatCompletionResult> {
     val settings = settingsDao.get() ?: AppSettings()
     val aiPrefs = aiPrefsDao.get() ?: AiPreferences()
     val effectiveSystem = aiPrefs.buildSystemContext(settings.systemPrompt)
     val history = chatDao.getValidMessages(sessionId)
-    val selectedModel = settings.activeModelId
+    val selectedModel = activeModelOverride ?: settings.activeModelId
     val resolvedModel = settings.resolvedModelIdForChat(selectedModel)
 
     val now = System.currentTimeMillis()
@@ -178,6 +180,7 @@ class FreeAILolRepository(
       }
     chatDao.updateSessionMeta(sessionId, newTitle, selectedModel, now)
 
+    val promptToSend = aiPromptOverride ?: userText
     val result =
       client.sendChatCompletion(
         baseUrl = settings.effectiveChatBaseUrl(),
@@ -185,7 +188,7 @@ class FreeAILolRepository(
         modelId = resolvedModel,
         systemPrompt = effectiveSystem,
         history = history,
-        userPrompt = userText,
+        userPrompt = promptToSend,
         tryAnthropicFallback = settings.gatewayModeEnum == GatewayMode.FCC_LOCAL,
         temperature = settings.temperature,
         maxTokens = settings.maxTokens,
@@ -195,13 +198,25 @@ class FreeAILolRepository(
 
     result.fold(
       onSuccess = { reply ->
+        val displayModel =
+          when {
+            reply.resolvedModel == selectedModel -> selectedModel
+            selectedModel != resolvedModel -> "$selectedModel → ${reply.resolvedModel}"
+            else -> reply.resolvedModel
+          }
+        val finalReply =
+          if (reply.wasCutOff) {
+            reply.reply + "\n\n// [Response cut off by max_tokens — tap Continue Code to finish]"
+          } else {
+            reply.reply
+          }
         chatDao.insertMessage(
           ChatMessage(
             id = UUID.randomUUID().toString(),
             sessionId = sessionId,
             role = "assistant",
-            content = reply.reply,
-            modelId = reply.resolvedModel,
+            content = finalReply,
+            modelId = displayModel,
             latencyMs = reply.latencyMs,
             createdAt = System.currentTimeMillis(),
             isError = false,
@@ -210,6 +225,7 @@ class FreeAILolRepository(
         chatDao.updateSessionMeta(sessionId, newTitle, selectedModel, System.currentTimeMillis())
       },
       onFailure = { err ->
+        if (err is kotlinx.coroutines.CancellationException) throw err
         chatDao.insertMessage(
           ChatMessage(
             id = UUID.randomUUID().toString(),
