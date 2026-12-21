@@ -434,6 +434,110 @@ object CuratedCatalog {
             )
           ),
       ),
+      WorkflowItem(
+        id = "wf_idea_to_mvp",
+        title = "Idea → MVP → Tasks → Starter Code",
+        description = "Turns any rough app idea into a focused MVP spec, build checklist, and starter implementation.",
+        category = WorkflowCategory.AI_CHAIN.name,
+        isBuiltIn = true,
+        stepsJson =
+          WorkflowItem.encodeSteps(
+            listOf(
+              WorkflowStepDef(
+                id = "m1",
+                title = "Scope MVP",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Define a tight, shippable MVP for this idea (core goal, 3-5 must-have features, what to skip):\n{{input}}",
+              ),
+              WorkflowStepDef(
+                id = "m2",
+                title = "Build Task List",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Break this MVP into an ordered, actionable task list for a solo developer:\n{{previous}}",
+              ),
+              WorkflowStepDef(
+                id = "m3",
+                title = "Starter Implementation",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Write the cleanest first core file or prototype snippet to kick off this MVP:\n{{previous}}\nOriginal idea: {{input}}",
+              ),
+            )
+          ),
+      ),
+      WorkflowItem(
+        id = "wf_refactor_opt_test",
+        title = "Refactor → Optimize → Unit Tests",
+        description = "Cleans up pasted code, removes redundant complexity, and generates targeted unit tests.",
+        category = WorkflowCategory.AI_CHAIN.name,
+        isBuiltIn = true,
+        stepsJson =
+          WorkflowItem.encodeSteps(
+            listOf(
+              WorkflowStepDef(
+                id = "r1",
+                title = "Clean Refactor",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Refactor this code for clarity, naming, and maintainability without changing behavior:\n{{input}}",
+              ),
+              WorkflowStepDef(
+                id = "r2",
+                title = "Optimize Hot Paths",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Identify and fix any performance, allocation, or edge-case flaws in this code:\n{{previous}}",
+              ),
+              WorkflowStepDef(
+                id = "r3",
+                title = "Generate Unit Tests",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Write concise unit tests covering happy path and edge cases for this final code:\n{{previous}}",
+              ),
+            )
+          ),
+      ),
+      WorkflowItem(
+        id = "wf_prompt_studio",
+        title = "Prompt → Stress Test → Final Rule",
+        description = "Crafts a crisp system prompt or AI Memory instruction, audits weak spots, and outputs the final version.",
+        category = WorkflowCategory.AI_CHAIN.name,
+        isBuiltIn = true,
+        stepsJson =
+          WorkflowItem.encodeSteps(
+            listOf(
+              WorkflowStepDef(
+                id = "p1",
+                title = "Rewrite Prompt",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Turn this rough instruction into a sharp, unambiguous AI system prompt:\n{{input}}",
+              ),
+              WorkflowStepDef(
+                id = "p2",
+                title = "Spot Ambiguities",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Critique this prompt for vague wording, missing constraints, or likely failure modes:\n{{previous}}",
+              ),
+              WorkflowStepDef(
+                id = "p3",
+                title = "Tight Final Prompt",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Output ONLY the final, polished prompt incorporating these fixes so it can be pasted straight into AI Memory:\n{{previous}}\nOriginal rough instruction: {{input}}",
+              ),
+            )
+          ),
+      ),
+      WorkflowItem(
+        id = "wf_zero_key_check",
+        title = "Zero-Key Health Check",
+        description = "One-tap diagnostic checking both online Kilo Free gateway and your local FCC /health endpoint.",
+        category = WorkflowCategory.FCC_AUTO.name,
+        isBuiltIn = true,
+        stepsJson =
+          WorkflowItem.encodeSteps(
+            listOf(
+              WorkflowStepDef("z1", "Ping Kilo Free Gateway", WorkflowStepKind.FCC_PROBE, probeAction = ProbeAction.KILO_PING),
+              WorkflowStepDef("z2", "Check Local FCC /health", WorkflowStepKind.FCC_PROBE, probeAction = ProbeAction.HEALTH),
+            )
+          ),
+      ),
     )
 
   fun classifyFamily(modelId: String): ModelFamily {

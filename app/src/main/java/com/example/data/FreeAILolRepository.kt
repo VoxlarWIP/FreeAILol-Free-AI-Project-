@@ -50,9 +50,7 @@ class FreeAILolRepository(
       val providerId = currentSettings?.customProviderId ?: "kilo-free"
       modelDao.insertAllIgnore(CuratedCatalog.defaultModels(providerId))
     }
-    if (workflowDao.count() == 0) {
-      workflowDao.insertAllIgnore(CuratedCatalog.defaultWorkflows())
-    }
+    workflowDao.insertAllIgnore(CuratedCatalog.defaultWorkflows())
   }
 
   suspend fun updateSettings(transform: (AppSettings) -> AppSettings): AppSettings {
