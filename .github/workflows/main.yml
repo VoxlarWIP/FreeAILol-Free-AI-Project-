@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: freeailol-${{ github.ref }}
+  group: freeailol-android-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -31,25 +31,52 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
-      - name: Locate Android SDK Manager
-        id: android
+      - name: Find Android SDK Manager
+        id: sdk
+        shell: bash
         run: |
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          set -euo pipefail
+
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
+
           if [ -z "$SDKMANAGER" ]; then
-            echo "SDK Manager not found"
+            echo "SDK Manager not found."
             exit 1
           fi
+
           echo "sdkmanager=$SDKMANAGER" >> "$GITHUB_OUTPUT"
+          echo "Found: $SDKMANAGER"
 
       - name: Accept Android SDK Licenses
         run: |
-          yes | "${{ steps.android.outputs.sdkmanager }}" --licenses || true
+          yes | "${{ steps.sdk.outputs.sdkmanager }}" \
+            --sdk_root="$ANDROID_HOME" --licenses || true
 
       - name: Install Android SDK 37.0
+        shell: bash
         run: |
-          "${{ steps.android.outputs.sdkmanager }}" \
+          set -euo pipefail
+
+          "${{ steps.sdk.outputs.sdkmanager }}" \
+            --sdk_root="$ANDROID_HOME" \
             --install "platforms;android-37.0"
+
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+
+      - name: Generate Debug Keystore
+        run: |
+          keytool -genkeypair \
+            -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Grant Gradle Permissions
         run: chmod +x ./gradlew
@@ -58,6 +85,7 @@ jobs:
         run: |
           java -version
           ./gradlew --version
+          ls -la "$ANDROID_HOME/platforms/android-37.0"
 
       - name: Build Debug APK
         run: |
@@ -66,7 +94,7 @@ jobs:
             --no-configuration-cache \
             --stacktrace
 
-      - name: Upload APK
+      - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
           name: FreeAILol-Android-APK
@@ -74,7 +102,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Upload Build Reports
+      - name: Upload Failure Reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
