@@ -1,0 +1,6 @@
+{
+  "name": "FreeAILol",
+  "description": "Zero-key AI gateway chat, curated OpenCode model hub, and Free Claude Code (FCC) setup studio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
