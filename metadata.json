@@ -1,6 +1,6 @@
 {
-  "name": "FreeAILol",
-  "description": "Zero-key AI gateway chat, curated OpenCode model hub, and Free Claude Code (FCC) setup studio.",
+  "name": "fAI.lol",
+  "description": "Minimalist neon-lime AI workspace with Claude Opus 5.5 default, chained AI + FCC workflows, AI memory preferences, deep theme settings, and local JSON backup/restore (com.fai.lol).",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

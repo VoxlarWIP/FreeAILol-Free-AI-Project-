@@ -2,36 +2,24 @@ package com.example.data.model
 
 object CuratedCatalog {
   const val KILO_AUTO_FREE_ID = "kilo-auto/free"
+  const val CLAUDE_OPUS_55_ID = "claude-opus-5-5"
   const val FCC_GITHUB_URL = "https://github.com/Alishahryar1/free-claude-code"
   const val KILO_MODELS_URL = "https://api.kilo.ai/api/gateway/v1/models"
-  const val KILO_DOCS_URL = "https://kilo.ai/docs"
-  const val OPENROUTER_FREE_URL = "https://openrouter.ai/collections/free-models"
+  const val BACKUP_APP_ID = "com.fai.lol"
 
+  /**
+   * Default seeded model roster:
+   * ONLY Claude Opus 5.5 is enabled and starred by default.
+   * Every other AI starts disabled so the model picker & opencode.json stay ultra-clean.
+   */
   fun defaultModels(customProviderId: String = "kilo-free"): List<ModelItem> {
     return listOf(
-      // Default zero-key Kilo Auto Free router
+      // Default ENABLED model: Claude Opus 5.5
       ModelItem(
-        id = KILO_AUTO_FREE_ID,
-        displayName = "Kilo Free (Auto Router)",
-        family = ModelFamily.NEMOTRON.name,
-        providerLabel = "Kilo Gateway",
-        source = ModelSource.CURATED.name,
-        contextLimit = 200000,
-        outputLimit = 64000,
-        supportsTools = true,
-        supportsVision = false,
-        isFree = true,
-        isEnabledInConfig = true,
-        isFavorite = true,
-        description = "Keyless auto-router picking the strongest active free coding model.",
-        fccRouteHint = "$customProviderId/kilo-auto/free",
-      ),
-      // Claude labels routed by FCC (exact IDs from Prompt Setup Fcc)
-      ModelItem(
-        id = "claude-opus-5-5",
+        id = CLAUDE_OPUS_55_ID,
         displayName = "Claude Opus 5.5",
         family = ModelFamily.CLAUDE.name,
-        providerLabel = "FCC Label",
+        providerLabel = "FCC Default",
         source = ModelSource.CURATED.name,
         contextLimit = 200000,
         outputLimit = 64000,
@@ -40,9 +28,10 @@ object CuratedCatalog {
         isFree = true,
         isEnabledInConfig = true,
         isFavorite = true,
-        description = "Heavy reasoning alias routed by FCC to your active free gateway.",
+        description = "Default active model. Routed via FCC proxy or directly bridged over Kilo Free.",
         fccRouteHint = "MODEL_OPUS",
       ),
+      // Remaining Claude labels (OFF by default)
       ModelItem(
         id = "claude-sonnet-5-5",
         displayName = "Claude Sonnet 5.5",
@@ -54,7 +43,7 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = true,
         isFree = true,
-        isEnabledInConfig = true,
+        isEnabledInConfig = false,
         isFavorite = false,
         description = "Balanced coding & agentic loop alias mapped by FCC.",
         fccRouteHint = "MODEL_SONNET",
@@ -70,7 +59,7 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = true,
         isFree = true,
-        isEnabledInConfig = true,
+        isEnabledInConfig = false,
         isFavorite = false,
         description = "Fast low-latency probe and background subtask alias mapped by FCC.",
         fccRouteHint = "MODEL_HAIKU",
@@ -86,12 +75,29 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = true,
         isFree = true,
-        isEnabledInConfig = true,
+        isEnabledInConfig = false,
         isFavorite = false,
         description = "Creative & long-horizon alias routed through your FCC proxy.",
         fccRouteHint = "FCC alias",
       ),
-      // NVIDIA Nemotron Free Champions
+      // Kilo Auto Free Router (OFF by default per user choice)
+      ModelItem(
+        id = KILO_AUTO_FREE_ID,
+        displayName = "Kilo Free (Auto Router)",
+        family = ModelFamily.NEMOTRON.name,
+        providerLabel = "Kilo Gateway",
+        source = ModelSource.CURATED.name,
+        contextLimit = 200000,
+        outputLimit = 64000,
+        supportsTools = true,
+        supportsVision = false,
+        isFree = true,
+        isEnabledInConfig = false,
+        isFavorite = false,
+        description = "Direct keyless auto-router picking the strongest active free coding model.",
+        fccRouteHint = "$customProviderId/kilo-auto/free",
+      ),
+      // NVIDIA Nemotron
       ModelItem(
         id = "nvidia/nemotron-3-ultra-550b-a55b:free",
         displayName = "Nemotron 3 Ultra 550B",
@@ -103,8 +109,8 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = false,
         isFree = true,
-        isEnabledInConfig = true,
-        isFavorite = true,
+        isEnabledInConfig = false,
+        isFavorite = false,
         description = "Flagship open-weight MoE model featured on free gateway tiers.",
         fccRouteHint = "nvidia_nim / open_router",
       ),
@@ -119,9 +125,9 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = true,
         isFree = true,
-        isEnabledInConfig = true,
+        isEnabledInConfig = false,
         isFavorite = false,
-        description = "Multimodal vision-language free tier model for UI screenshots & diagrams.",
+        description = "Multimodal vision-language free tier model.",
         fccRouteHint = "open_router",
       ),
       ModelItem(
@@ -135,25 +141,9 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = false,
         isFree = true,
-        isEnabledInConfig = true,
-        isFavorite = false,
-        description = "High-speed free-tier model suited for rapid tool calls and edits.",
-        fccRouteHint = "open_router",
-      ),
-      ModelItem(
-        id = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-        displayName = "Nemotron 3 Nano Reasoning",
-        family = ModelFamily.NEMOTRON.name,
-        providerLabel = "OpenRouter / NIM",
-        source = ModelSource.CURATED.name,
-        contextLimit = 131072,
-        outputLimit = 16384,
-        supportsTools = true,
-        supportsVision = false,
-        isFree = true,
         isEnabledInConfig = false,
         isFavorite = false,
-        description = "Compact 30B-A3B reasoning model for fast step-by-step analysis.",
+        description = "High-speed free-tier model suited for rapid tool calls.",
         fccRouteHint = "open_router",
       ),
       // DeepSeek
@@ -168,8 +158,8 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = false,
         isFree = false,
-        isEnabledInConfig = true,
-        isFavorite = true,
+        isEnabledInConfig = false,
+        isFavorite = false,
         description = "Top-tier open coding & general reasoning flagship.",
         fccRouteHint = "deepseek / open_router",
       ),
@@ -184,12 +174,12 @@ object CuratedCatalog {
         supportsTools = false,
         supportsVision = false,
         isFree = false,
-        isEnabledInConfig = true,
+        isEnabledInConfig = false,
         isFavorite = false,
-        description = "Dedicated chain-of-thought reasoning specialist for hard bugs.",
+        description = "Dedicated chain-of-thought reasoning specialist.",
         fccRouteHint = "deepseek / nvidia_nim",
       ),
-      // Kimi (Moonshot AI)
+      // Kimi
       ModelItem(
         id = "moonshotai/kimi-k2.5",
         displayName = "Kimi K2.5",
@@ -201,12 +191,12 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = true,
         isFree = false,
-        isEnabledInConfig = true,
-        isFavorite = true,
+        isEnabledInConfig = false,
+        isFavorite = false,
         description = "Flagship Moonshot coding agent model featured in FCC configs.",
         fccRouteHint = "nvidia_nim/moonshotai/kimi-k2.5",
       ),
-      // Gemini (Google)
+      // Gemini
       ModelItem(
         id = "google/gemini-2.5-pro",
         displayName = "Gemini 2.5 Pro",
@@ -218,8 +208,8 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = true,
         isFree = true,
-        isEnabledInConfig = true,
-        isFavorite = true,
+        isEnabledInConfig = false,
+        isFavorite = false,
         description = "Massive 1M-token context powerhouse for whole-repo reasoning.",
         fccRouteHint = "gemini",
       ),
@@ -234,9 +224,9 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = true,
         isFree = true,
-        isEnabledInConfig = true,
+        isEnabledInConfig = false,
         isFavorite = false,
-        description = "Ultra-fast multimodal model with generous free AI Studio quota.",
+        description = "Ultra-fast multimodal model with free AI Studio quota.",
         fccRouteHint = "gemini",
       ),
       // ChatGPT / OpenAI
@@ -251,7 +241,7 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = true,
         isFree = false,
-        isEnabledInConfig = true,
+        isEnabledInConfig = false,
         isFavorite = false,
         description = "Frontier software engineering model tuned for agentic diffs.",
         fccRouteHint = "open_router / openai",
@@ -267,12 +257,12 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = true,
         isFree = false,
-        isEnabledInConfig = true,
+        isEnabledInConfig = false,
         isFavorite = false,
         description = "Long-context coding and instruction-following staple.",
         fccRouteHint = "open_router / openai",
       ),
-      // Grok (xAI)
+      // Grok
       ModelItem(
         id = "x-ai/grok-code-fast-1",
         displayName = "Grok Code Fast 1",
@@ -284,7 +274,7 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = false,
         isFree = false,
-        isEnabledInConfig = true,
+        isEnabledInConfig = false,
         isFavorite = false,
         description = "Speed-optimized agentic coding model from xAI.",
         fccRouteHint = "open_router / xai",
@@ -300,7 +290,7 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = true,
         isFree = false,
-        isEnabledInConfig = true,
+        isEnabledInConfig = false,
         isFavorite = false,
         description = "Frontier reasoning and research flagship from xAI.",
         fccRouteHint = "open_router / xai",
@@ -317,12 +307,12 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = false,
         isFree = false,
-        isEnabledInConfig = true,
+        isEnabledInConfig = false,
         isFavorite = false,
-        description = "Heavyweight MoE coding model built for repository-scale edits.",
+        description = "Heavyweight MoE coding model for repository-scale edits.",
         fccRouteHint = "nvidia_nim / open_router",
       ),
-      // GLM (Z.ai)
+      // GLM
       ModelItem(
         id = "z-ai/glm-5:free",
         displayName = "GLM-5 Free",
@@ -334,15 +324,118 @@ object CuratedCatalog {
         supportsTools = true,
         supportsVision = false,
         isFree = true,
-        isEnabledInConfig = true,
+        isEnabledInConfig = false,
         isFavorite = false,
-        description = "Open-weight full-stack & coding favorite often rotated onto free tiers.",
+        description = "Open-weight full-stack & coding favorite often rotated free.",
         fccRouteHint = "kilo / open_router",
       ),
     )
   }
 
-  /** Smart family classifier for models fetched dynamically from live gateway catalogs. */
+  fun defaultWorkflows(): List<WorkflowItem> =
+    listOf(
+      WorkflowItem(
+        id = "wf_arch_code_review",
+        title = "Architect → Code → Review",
+        description = "Plans the structure, writes clean implementation code, then audits edge cases.",
+        category = WorkflowCategory.AI_CHAIN.name,
+        isBuiltIn = true,
+        stepsJson =
+          WorkflowItem.encodeSteps(
+            listOf(
+              WorkflowStepDef(
+                id = "s1",
+                title = "Design Plan",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Create a concise, structured technical plan for:\n{{input}}\nList key components, data flow, and edge cases.",
+              ),
+              WorkflowStepDef(
+                id = "s2",
+                title = "Write Code",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Implement the clean, complete code based on this plan:\n{{previous}}\nOriginal request: {{input}}",
+              ),
+              WorkflowStepDef(
+                id = "s3",
+                title = "Review & Polish",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Review this implementation for bugs, performance issues, and missing edge cases. Output concise fixes:\n{{previous}}",
+              ),
+            )
+          ),
+      ),
+      WorkflowItem(
+        id = "wf_bug_hunt",
+        title = "Bug Hunt → Root Cause → Patch",
+        description = "Isolates symptoms, finds the root cause, and outputs a minimal surgical fix.",
+        category = WorkflowCategory.AI_CHAIN.name,
+        isBuiltIn = true,
+        stepsJson =
+          WorkflowItem.encodeSteps(
+            listOf(
+              WorkflowStepDef(
+                id = "s1",
+                title = "Isolate Root Cause",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Analyze this bug report or error log and pinpoint the top 1-2 likely root causes:\n{{input}}",
+              ),
+              WorkflowStepDef(
+                id = "s2",
+                title = "Generate Patch",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Provide a minimal, drop-in fix addressing the root cause below:\n{{previous}}\nContext:\n{{input}}",
+              ),
+              WorkflowStepDef(
+                id = "s3",
+                title = "Verify Checklist",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Write a 4-bullet verification checklist to test this patch safely:\n{{previous}}",
+              ),
+            )
+          ),
+      ),
+      WorkflowItem(
+        id = "wf_spec_docs",
+        title = "Spec → Docs → Ship List",
+        description = "Turns rough notes into crisp documentation and an actionable launch checklist.",
+        category = WorkflowCategory.AI_CHAIN.name,
+        isBuiltIn = true,
+        stepsJson =
+          WorkflowItem.encodeSteps(
+            listOf(
+              WorkflowStepDef(
+                id = "s1",
+                title = "Draft Clean Spec",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Turn these rough notes into a crisp minimalist spec:\n{{input}}",
+              ),
+              WorkflowStepDef(
+                id = "s2",
+                title = "Write Ship Checklist",
+                kind = WorkflowStepKind.AI_PROMPT,
+                instruction = "Convert this spec into a short prioritized shipping checklist:\n{{previous}}",
+              ),
+            )
+          ),
+      ),
+      WorkflowItem(
+        id = "wf_fcc_bootstrap",
+        title = "FCC Full Bootstrap",
+        description = "Automates /health check, keyless Kilo Free setup, default MODEL assignment, and /v1/messages test.",
+        category = WorkflowCategory.FCC_AUTO.name,
+        isBuiltIn = true,
+        stepsJson =
+          WorkflowItem.encodeSteps(
+            listOf(
+              WorkflowStepDef("f1", "Check FCC /health", WorkflowStepKind.FCC_PROBE, probeAction = ProbeAction.HEALTH),
+              WorkflowStepDef("f2", "Create Keyless Kilo Provider", WorkflowStepKind.FCC_PROBE, probeAction = ProbeAction.CREATE_PROVIDER),
+              WorkflowStepDef("f3", "Set Default MODEL", WorkflowStepKind.FCC_PROBE, probeAction = ProbeAction.SET_DEFAULT_MODEL),
+              WorkflowStepDef("f4", "Verify /v1/messages Proxy", WorkflowStepKind.FCC_PROBE, probeAction = ProbeAction.VERIFY_MESSAGES),
+            )
+          ),
+      ),
+    )
+
   fun classifyFamily(modelId: String): ModelFamily {
     val lower = modelId.lowercase()
     return when {
@@ -359,10 +452,6 @@ object CuratedCatalog {
     }
   }
 
-  /**
-   * Filters out low-quality, non-chat, tiny, or deprecated entries so the user never sees
-   * "trash models" when syncing the live Kilo / OpenRouter catalog.
-   */
   fun isQualityModel(modelId: String, displayName: String, contextLength: Int, isFree: Boolean): Boolean {
     val idLower = modelId.lowercase()
     val nameLower = displayName.lowercase()
@@ -389,11 +478,9 @@ object CuratedCatalog {
         "instruct-0",
       )
     if (junkKeywords.any { it in idLower || it in nameLower }) return false
-
     val family = classifyFamily(modelId)
     val isTrustedFamily = family != ModelFamily.OTHER
     val hasGoodContext = contextLength == 0 || contextLength >= 32000
-
     return (isFree && hasGoodContext) || (isTrustedFamily && hasGoodContext)
   }
 }

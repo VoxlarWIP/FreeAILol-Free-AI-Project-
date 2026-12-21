@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import androidx.core.net.toUri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -50,16 +49,17 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.example.R
 import com.example.data.model.ModelFamily
 import com.example.ui.theme.LocalStudioColors
-import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.SyntaxBool
 import com.example.ui.theme.SyntaxKey
 import com.example.ui.theme.SyntaxNumber
 import com.example.ui.theme.SyntaxPunct
 import com.example.ui.theme.SyntaxString
 import com.example.ui.theme.SyntaxText
+import com.example.ui.theme.buildCodeStyle
 import kotlinx.coroutines.delay
 
 fun copyToClipboard(context: Context, label: String, text: String) {
@@ -90,26 +90,28 @@ fun Modifier.ambientStudioBackdrop(): Modifier {
   val studio = LocalStudioColors.current
   return this.drawBehind {
     drawRect(color = bg)
-    drawCircle(
-      brush =
-        Brush.radialGradient(
-          colors = listOf(studio.glowPrimary, Color.Transparent),
-          center = Offset(size.width * 0.92f, size.height * 0.04f),
-          radius = size.width * 0.78f,
-        ),
-      center = Offset(size.width * 0.92f, size.height * 0.04f),
-      radius = size.width * 0.78f,
-    )
-    drawCircle(
-      brush =
-        Brush.radialGradient(
-          colors = listOf(studio.glowSecondary, Color.Transparent),
-          center = Offset(size.width * 0.06f, size.height * 0.24f),
-          radius = size.width * 0.65f,
-        ),
-      center = Offset(size.width * 0.06f, size.height * 0.24f),
-      radius = size.width * 0.65f,
-    )
+    if (studio.showGlow) {
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colors = listOf(studio.glowPrimary, Color.Transparent),
+            center = Offset(size.width * 0.90f, size.height * 0.03f),
+            radius = size.width * 0.85f,
+          ),
+        center = Offset(size.width * 0.90f, size.height * 0.03f),
+        radius = size.width * 0.85f,
+      )
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colors = listOf(studio.glowSecondary, Color.Transparent),
+            center = Offset(size.width * 0.08f, size.height * 0.88f),
+            radius = size.width * 0.72f,
+          ),
+        center = Offset(size.width * 0.08f, size.height * 0.88f),
+        radius = size.width * 0.72f,
+      )
+    }
   }
 }
 
@@ -119,9 +121,9 @@ fun FamilyBadge(family: ModelFamily, modifier: Modifier = Modifier) {
   val studio = LocalStudioColors.current
   val (bg, fg) =
     when (family) {
-      ModelFamily.CLAUDE -> cs.tertiaryContainer to cs.onTertiaryContainer
-      ModelFamily.NEMOTRON, ModelFamily.GEMINI -> cs.primaryContainer to cs.onPrimaryContainer
-      ModelFamily.DEEPSEEK, ModelFamily.GPT, ModelFamily.KIMI -> cs.secondaryContainer to cs.onSecondaryContainer
+      ModelFamily.CLAUDE -> cs.primaryContainer to cs.primary
+      ModelFamily.NEMOTRON, ModelFamily.GEMINI -> cs.secondaryContainer to cs.onSecondaryContainer
+      ModelFamily.DEEPSEEK, ModelFamily.GPT, ModelFamily.KIMI -> cs.tertiaryContainer to cs.onTertiaryContainer
       ModelFamily.GROK, ModelFamily.GLM -> studio.amberContainer to studio.amber
       else -> cs.surfaceContainerHighest to cs.onSurfaceVariant
     }
@@ -160,10 +162,11 @@ fun StatusPill(
     ) {
       if (showDot) {
         Box(
-          modifier = Modifier
-            .size(6.dp)
-            .clip(CircleShape)
-            .background(contentColor)
+          modifier =
+            Modifier
+              .size(6.dp)
+              .clip(CircleShape)
+              .background(contentColor)
         )
       }
       Text(
@@ -204,9 +207,9 @@ fun CodeBlockCard(
 
   Surface(
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape((studio.cornerRadius.value * 0.85f).dp),
     color = studio.codeSurface,
-    border = BorderStroke(1.dp, studio.hairline),
+    border = if (studio.borderWidth > 0.dp) BorderStroke(studio.borderWidth, studio.hairline) else null,
   ) {
     Column {
       Row(
@@ -250,7 +253,7 @@ fun CodeBlockCard(
       ) {
         Text(
           text = annotated,
-          style = MonoCodeStyle,
+          style = buildCodeStyle(studio.codeFontSizeSp),
           color = SyntaxText,
         )
       }

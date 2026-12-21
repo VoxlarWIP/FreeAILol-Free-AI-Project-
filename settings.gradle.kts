@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "FreeAILol"
+rootProject.name = "fAI.lol"
 
 include(":app")

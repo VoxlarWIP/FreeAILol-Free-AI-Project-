@@ -29,105 +29,127 @@ val JetBrainsMonoFontFamily = FontFamily(
   Font(R.font.jetbrains_mono, FontWeight.Bold),
 )
 
-val AppTypography =
-  Typography(
+enum class AppFontChoice(val label: String) {
+  SPACE_GROTESK("Space Grotesk"),
+  PLUS_JAKARTA("Plus Jakarta"),
+  JETBRAINS_MONO("JetBrains Mono"),
+}
+
+fun buildAppTypography(
+  fontChoice: AppFontChoice = AppFontChoice.PLUS_JAKARTA,
+  scale: Float = 1.0f,
+): Typography {
+  val bodyFamily =
+    when (fontChoice) {
+      AppFontChoice.SPACE_GROTESK -> SpaceGroteskFontFamily
+      AppFontChoice.PLUS_JAKARTA -> PlusJakartaSansFontFamily
+      AppFontChoice.JETBRAINS_MONO -> JetBrainsMonoFontFamily
+    }
+  val displayFamily =
+    when (fontChoice) {
+      AppFontChoice.JETBRAINS_MONO -> JetBrainsMonoFontFamily
+      else -> SpaceGroteskFontFamily
+    }
+  val s = scale.coerceIn(0.85f, 1.25f)
+
+  return Typography(
     displaySmall =
       TextStyle(
-        fontFamily = SpaceGroteskFontFamily,
+        fontFamily = displayFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.5).sp,
+        fontSize = (30f * s).sp,
+        lineHeight = (36f * s).sp,
+        letterSpacing = (-0.6).sp,
       ),
     headlineMedium =
       TextStyle(
-        fontFamily = SpaceGroteskFontFamily,
+        fontFamily = displayFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.3).sp,
+        fontSize = (24f * s).sp,
+        lineHeight = (30f * s).sp,
+        letterSpacing = (-0.4).sp,
       ),
     headlineSmall =
       TextStyle(
-        fontFamily = SpaceGroteskFontFamily,
+        fontFamily = displayFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.2).sp,
+        fontSize = (20f * s).sp,
+        lineHeight = (26f * s).sp,
+        letterSpacing = (-0.25).sp,
       ),
     titleLarge =
       TextStyle(
-        fontFamily = SpaceGroteskFontFamily,
+        fontFamily = displayFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 24.sp,
+        fontSize = (18f * s).sp,
+        lineHeight = (24f * s).sp,
       ),
     titleMedium =
       TextStyle(
-        fontFamily = PlusJakartaSansFontFamily,
+        fontFamily = bodyFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 21.sp,
+        fontSize = (15f * s).sp,
+        lineHeight = (21f * s).sp,
       ),
     titleSmall =
       TextStyle(
-        fontFamily = PlusJakartaSansFontFamily,
+        fontFamily = bodyFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontSize = (13f * s).sp,
+        lineHeight = (18f * s).sp,
         letterSpacing = 0.1.sp,
       ),
     bodyLarge =
       TextStyle(
-        fontFamily = PlusJakartaSansFontFamily,
+        fontFamily = bodyFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 22.sp,
+        fontSize = (15f * s).sp,
+        lineHeight = (22f * s).sp,
       ),
     bodyMedium =
       TextStyle(
-        fontFamily = PlusJakartaSansFontFamily,
+        fontFamily = bodyFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontSize = (14f * s).sp,
+        lineHeight = (20f * s).sp,
       ),
     bodySmall =
       TextStyle(
-        fontFamily = PlusJakartaSansFontFamily,
+        fontFamily = bodyFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 17.sp,
+        fontSize = (12f * s).sp,
+        lineHeight = (17f * s).sp,
       ),
     labelLarge =
       TextStyle(
-        fontFamily = PlusJakartaSansFontFamily,
+        fontFamily = bodyFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.1.sp,
+        fontSize = (13f * s).sp,
+        lineHeight = (18f * s).sp,
       ),
     labelMedium =
       TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
+        fontSize = (11f * s).sp,
+        lineHeight = (15f * s).sp,
         letterSpacing = 0.2.sp,
       ),
     labelSmall =
       TextStyle(
         fontFamily = JetBrainsMonoFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
+        fontSize = (10f * s).sp,
+        lineHeight = (14f * s).sp,
         letterSpacing = 0.3.sp,
       ),
   )
+}
 
-val MonoCodeStyle =
+fun buildCodeStyle(codeFontSizeSp: Float): TextStyle =
   TextStyle(
     fontFamily = JetBrainsMonoFontFamily,
     fontWeight = FontWeight.Normal,
-    fontSize = 12.sp,
-    lineHeight = 18.sp,
+    fontSize = codeFontSizeSp.coerceIn(10f, 16f).sp,
+    lineHeight = (codeFontSizeSp.coerceIn(10f, 16f) * 1.48f).sp,
   )

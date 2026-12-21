@@ -54,6 +54,10 @@ class GatewayClient {
     history: List<ChatMessage>,
     userPrompt: String,
     tryAnthropicFallback: Boolean = false,
+    temperature: Float = 0.7f,
+    maxTokens: Int = 2048,
+    topP: Float = 0.95f,
+    historyWindow: Int = 14,
   ): Result<ChatCompletionResult> = withContext(Dispatchers.IO) {
     val cleanBase = baseUrl.trimEnd('/')
     val startNs = System.nanoTime()
@@ -63,7 +67,7 @@ class GatewayClient {
       if (systemPrompt.isNotBlank()) {
         messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
       }
-      history.takeLast(14).forEach { msg ->
+      history.takeLast(historyWindow.coerceIn(2, 40)).forEach { msg ->
         if (msg.role == "user" || msg.role == "assistant") {
           messages.put(JSONObject().put("role", msg.role).put("content", msg.content))
         }
@@ -74,7 +78,9 @@ class GatewayClient {
         JSONObject()
           .put("model", modelId)
           .put("messages", messages)
-          .put("max_tokens", 2048)
+          .put("max_tokens", maxTokens.coerceIn(128, 8192))
+          .put("temperature", temperature.coerceIn(0f, 1.5f).toDouble())
+          .put("top_p", topP.coerceIn(0.1f, 1f).toDouble())
 
       val reqBuilder =
         Request.Builder()

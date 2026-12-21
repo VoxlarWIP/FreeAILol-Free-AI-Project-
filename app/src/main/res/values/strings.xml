@@ -1,9 +1,10 @@
 <resources>
-    <string name="app_name">FreeAILol</string>
+    <string name="app_name">fAI.lol</string>
     <string name="nav_chat">Chat</string>
+    <string name="nav_workflows">Flows</string>
     <string name="nav_models">Models</string>
     <string name="nav_setup">Setup</string>
-    <string name="nav_config">Config</string>
+    <string name="nav_settings">Settings</string>
     <string name="cd_send_message">Send message</string>
     <string name="cd_copy">Copy to clipboard</string>
     <string name="cd_share">Share configuration</string>
@@ -13,9 +14,10 @@
     <string name="cd_history">Conversation history</string>
     <string name="cd_back">Navigate back</string>
     <string name="cd_add_model">Add custom model</string>
+    <string name="cd_add_workflow">Create workflow</string>
     <string name="cd_delete">Delete</string>
     <string name="cd_open_link">Open external link</string>
-    <string name="cd_settings_theme">Toggle theme mode</string>
-    <string name="error_empty_response">Gateway returned an empty response. Try another model or verify your server URL.</string>
-    <string name="error_network_generic">Connection failed. Check your internet connection or FCC server address.</string>
+    <string name="cd_app_logo">fAI.lol logo</string>
+    <string name="local_storage_warning_title">100% On-Device Storage (com.fai.lol)</string>
+    <string name="local_storage_warning_body">All chat history, AI preferences, workflows, models, and theme settings are saved strictly inside this device. Uninstalling fAI.lol or clearing app data will permanently delete everything. Download a backup file regularly to keep it safe.</string>
 </resources>

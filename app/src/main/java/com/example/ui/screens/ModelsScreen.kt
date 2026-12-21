@@ -76,10 +76,12 @@ fun ModelsScreen(
   searchQuery: String,
   selectedFamily: ModelFamily,
   freeOnly: Boolean,
+  enabledOnly: Boolean,
   syncState: SyncBannerState,
   onSearchChange: (String) -> Unit,
   onSelectFamily: (ModelFamily) -> Unit,
   onFreeOnlyChange: (Boolean) -> Unit,
+  onEnabledOnlyChange: (Boolean) -> Unit,
   onSyncLiveCatalog: () -> Unit,
   onDismissSyncBanner: () -> Unit,
   onToggleEnabled: (ModelItem, Boolean) -> Unit,
@@ -232,6 +234,12 @@ fun ModelsScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
+            FilterChip(
+              selected = enabledOnly,
+              onClick = { onEnabledOnlyChange(!enabledOnly) },
+              label = { Text("Enabled ($enabledCount)") },
+              modifier = Modifier.testTag("filter_enabled_only_chip"),
+            )
             FilterChip(
               selected = freeOnly,
               onClick = { onFreeOnlyChange(!freeOnly) },
